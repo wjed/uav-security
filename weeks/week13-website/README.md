@@ -2,12 +2,8 @@
 
 **Group 1 (Will Jedrzejczak, Cole Walther, Dilpreet Gill).**
 
-A one-screen animation of the attack and the defense. Press play and watch twelve federated rounds:
-drones train, updates fly up to the coordinator, and either the backdoor lands or the coordinator's
-exam catches the two liars and pins them at zero influence.
-
-The deck explains the work. This just shows it. No scrolling, three controls, about twenty seconds
-to watch.
+A walkthrough of the attack and the defense in twelve steps. The first ten tell the story. The last two
+are experiments the reader can change, drawn from the paper's own result files.
 
 Built page: **`index.html` at the repository root**, served by GitHub Pages.
 
@@ -17,7 +13,7 @@ Built page: **`index.html` at the repository root**, served by GitHub Pages.
 |---|---|
 | `template.html` | The demo: markup, styles, SVG stage and animation, with a `/*__DATA__*/null` placeholder |
 | `build_site.py` | Reads the result CSVs, injects them as JSON, writes `index.html` at the repo root |
-| `ICONS_LICENSE.txt` | License for the Lucide icons drawn inside the page |
+| `assets/` | Icons, fonts, the link preview image, and the licenses for the icons and fonts |
 | `cn0_distribution.json` | CN0 histogram, precomputed from the raw dataset (kept for reuse; the current demo does not draw it) |
 | `dev_screenshot.py` | Dev-only helper: drives a real, persistent headless Chrome over the DevTools protocol and waits in true wall-clock time before capturing a screenshot. See the tooling lesson below for why this exists. |
 
@@ -39,29 +35,32 @@ heading, controls and metrics with no console error.
 
 ## Controls
 
-- **Next / Back**: step through ten stages at your own pace. Arrow keys work too.
-- **Progress bar**: click any segment to jump straight to that stage.
-- **Play**: advances every five seconds if you would rather let it run.
-- **Restart**: back to stage one.
+- **Next / Back**: go at your own pace. Arrow keys work too.
+- **Progress bar**: click any segment to jump to that step. Adding `#8` to the address opens step 8.
+- **Play**: advances every six seconds and stops where the experiments begin.
+- **Start over**: back to the opening screen.
 
 The narrative runs: the fleet, local training, updates going up, merging, two drones revealed as
 compromised, what those two actually do, the backdoor landing, the coordinator switching to its own
-exam, the two liars failing it, and finally their influence going to zero.
+exam, the two liars failing it, and their influence going to zero. Then the reader can hijack more
+drones, or make the drones' data differ until the defense stops working.
 
-## Round 10: midnight theme, real icons, and the paper's numbers
+## Round 10: black theme, drawn drones, and the paper's numbers
 
 - **The paper's numbers.** The page showed the July run from week 11. It now reads the week 14 run,
-  which is the one the paper reports, so the figures match Table I to the last digit. The readout
-  prints four decimals for the same reason.
-- **Icons instead of photos.** The drone photographs came from the web, so they are gone, along with
-  the image code in the builder. Every icon on the page is now from one set, Lucide.
-- **Midnight theme.** Color now carries meaning: blue is normal, red is the attacker, amber is the
-  exam, green is a clean model. The coordinator changes with the story instead of staying purple.
-- **A side panel.** On a wide screen the text, results and controls sit beside the fleet instead of
-  floating over it. Below 1080px the same pieces stack.
+  which is the one the paper reports, so the figures match Table I to the last digit.
+- **Two experiments.** Step 11 varies the number of hijacked drones (Figure 2 of the paper). Step 12
+  varies how different the drones' data is (Figure 3), which is where the defense stops catching
+  them. Showing where it fails is the point.
+- **Drones drawn in code.** The photographs came from the web, so they are gone. `craftSVG()` draws
+  each aircraft, with spinning rotors and a red version for the hijacked ones.
+- **The coordinator is a radar scope.** Its sweep speeds up and turns amber during the exam, and its
+  color and wording follow the story.
+- **Black, with color only where it means something.** Red is the attacker, amber is the exam, green
+  is a clean model. Everything else is black, white or gray.
 - **Wires you can follow.** Lines to the back row used to pass behind the front row. They now run
-  down the gaps between cards, and updates travel along them.
-- **A link to the paper** (arXiv:2610.10360) in the header, in place of the earlier paper title.
+  down the gaps between drones, and updates travel along them.
+- **An opening screen, a link to the paper, and a preview image** for when the link is shared.
 
 One bug fixed on the way: timers from a step kept running after you left it, because the `alive`
 flag that was meant to stop them was set back to true on the same tick. Clicking quickly could drop
@@ -115,21 +114,22 @@ was visible in a casual look at the page.
 
 ## Colours and icons
 
-Midnight blue background (`#0A0F1D`) with cards at `#131C33` and near-white text (`#EDF2FD`). Four
-signal colors: blue `#82AAFF`, red `#FF8585`, amber `#F3C873` and green `#62D9A6`. The CSS variables
-at the top of `template.html` and the `C` and `TONE` tables in the script hold every value.
+Black background, `#FAFAFA` text, grays for everything secondary, and three signal colors: red
+`#FF4D4D`, amber `#FFB224` and green `#3DD68C`. The CSS variables at the top of `template.html` and
+the `TONE` table in the script hold them.
 
-Icons are from [Lucide](https://lucide.dev), inlined as an SVG sprite, so the page stays one
-self-contained file with no external requests.
+Icons are [Phosphor](https://phosphoricons.com) and the typeface is
+[Geist](https://github.com/vercel/geist-font), cut down to the characters the page uses. The builder
+inlines both, so the page stays one file with no outside requests. To add an icon, drop its SVG in
+`assets/icons` and use it by file name.
 
 ## Layout
 
-- **1080px and wider:** the fleet on the left, and a panel with the story, results and controls on
-  the right.
-- **Narrower:** the same pieces stack as results, fleet, story, controls. Each has its own row, so
-  nothing can overlap.
-- **Phones:** the fleet stays five by two but is drawn at close to phone size (`LAYOUT.compact`), so
-  its labels stay readable. A phone on its side keeps the side panel, shrunk to fit.
+- **1080px and wider:** the fleet on the left, the story and controls on the right.
+- **Narrower:** the story moves under the fleet. The fleet keeps one height for every step, and only
+  the text scrolls if a small screen runs out of room.
+- **Phones:** the fleet is drawn at close to phone size (`LAYOUT.compact`), so its labels stay
+  readable. A phone on its side keeps the side panel.
 
 The layout re-checks itself on every render as well as on resize, because some embedded viewers
 change size without firing a resize event.
@@ -252,7 +252,8 @@ trusting the images.
 
 The three results are **measured**, read from `week14-conference-paper/results/baseline_comparison.csv`
 (mean over seeds 42, 7, 123), the same run as Table I of the paper. The per-drone influence bars come
-from `client_flagging_table.csv` in the same folder.
+from `client_flagging_table.csv`, and the two experiments from `attacker_count.csv` and
+`noniid_dirichlet.csv`, all in the same folder.
 
 The **stage sequence is choreography, not data.** We did not export a per-round trace, so the ten
 stages narrate the mechanism and reveal the measured end-of-training outcome at the two points where

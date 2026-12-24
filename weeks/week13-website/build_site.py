@@ -12,7 +12,7 @@ The site is a single self-contained file: the data is embedded as JSON so it
 works from a file:// URL and from GitHub Pages without any fetch or CORS setup.
 """
 from __future__ import annotations
-import json, re
+import base64, json, re, urllib.parse
 from pathlib import Path
 import pandas as pd
 
@@ -22,6 +22,7 @@ W11  = ROOT / 'weeks' / 'week11-paper-tables' / 'results'
 W14  = ROOT / 'weeks' / 'week14-conference-paper' / 'results'   # the run the paper reports
 HERE = Path(__file__).resolve().parent
 OUT  = ROOT / 'index.html'
+ASSETS = HERE / 'assets'
 
 def num(s):
     """'0.7109 +/- 0.0021' or '+0.2457' or '0.3%' -> float"""
@@ -129,6 +130,31 @@ false_pos = {
     'honest_zeroed':    fprow('Honest client-rounds fully excluded'),
 }
 
+# ---------------------------------------------------------------- experiments
+# The last two steps let the reader change the setup. Figures 2 and 3 of the paper.
+SHOWN = [   # key, name on the page, name in the CSV, was it told how many attackers to expect?
+    ('ours',    'Our defense',  'Trust + median (ours)',  False),
+    ('krum',    'Krum',         'Krum (f=2)',             True),
+    ('mkrum',   'Multi-Krum',   'Multi-Krum (f=2)',       True),
+    ('median',  'Median',       'Coordinate-wise median', False),
+    ('fltrust', 'FLTrust',      'FLTrust',                False),
+    ('trimmed', 'Trimmed mean', 'Trimmed mean (f=2)',     True),
+]
+ac = load(W14 / 'attacker_count.csv').set_index(['True attackers', 'Method'])
+count = {n: [{'k': k, 'name': name, 'note': 'told 2' if told else '', 'ours': k == 'ours',
+              'lift': num(ac.loc[(n, method)]['Backdoor Lift'])} for k, name, method, told in SHOWN]
+         for n in (1, 2, 3, 4)}
+
+sk = load(W14 / 'noniid_dirichlet.csv').set_index(['Condition', 'Method'])
+skew = {}
+for key, label, cond in (('iid', 'The same', 'IID'),
+                         ('mild', 'A little different', 'Ratio skew a=10 (mild)'),
+                         ('moderate', 'More different', 'Ratio skew a=3 (moderate)')):
+    ours = sk.loc[(cond, 'Trust + median (ours)')]
+    skew[key] = {'label': label, 'none': num(sk.loc[(cond, 'FedAvg')]['Backdoor Lift']),
+                 'ours': num(ours['Backdoor Lift']), 'caught': num(ours['Attacker Detect']) / 100,
+                 'liar': num(ours['Attacker Trust']), 'honest': num(ours['Honest Trust'])}
+
 # ---------------------------------------------------------------- probe set
 params = load(W11 / 'parameter_table.csv')
 probe_row = params[params['Parameter'].str.contains('Probe features')].iloc[0]['Value']
@@ -159,13 +185,26 @@ cn0 = json.loads(hist_path.read_text(encoding='utf-8')) if hist_path.exists() el
 # The page is a single-screen demo, so it only needs the fleet states, the
 # per-drone trust weights and the setup constants. The other exports are still
 # parsed above so this script fails loudly if a rerun changes their shape.
-DATA = {'states': STATES, 'clients': clients, 'setup': setup}
+DATA = {'states': STATES, 'clients': clients, 'setup': setup, 'exp': {'count': count, 'skew': skew}}
 
 # ---------------------------------------------------------------- render
 tpl = (HERE / 'template.html').read_text(encoding='utf-8')
 if '/*__DATA__*/null' not in tpl:
     raise SystemExit('template.html is missing the /*__DATA__*/null placeholder')
 html = tpl.replace('/*__DATA__*/null', json.dumps(DATA, separators=(',', ':')))
+
+# Icons and fonts are inlined so the page stays one file with no outside requests.
+icons = {p.stem: re.sub(r'^<svg[^>]*>|</svg>\s*$', '', p.read_text(encoding='utf-8').strip())
+         for p in sorted((ASSETS / 'icons').glob('*.svg'))}
+sprite  = '\n'.join(f'  <symbol id="i-{n}" viewBox="0 0 256 256">{body}</symbol>' for n, body in icons.items())
+favicon = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320"><rect width="320" height="320" rx="72"/>'
+           f'<g transform="translate(32 32)" fill="#fff">{icons["drone"]}</g></svg>')
+font = lambda name: 'data:font/woff2;base64,' + base64.b64encode((ASSETS / 'fonts' / name).read_bytes()).decode()
+for slot, value in (('<!--__ICONS__-->', sprite), ('__FAVICON__', 'data:image/svg+xml,' + urllib.parse.quote(favicon)),
+                    ('__FONT_SANS__', font('geist.woff2')), ('__FONT_MONO__', font('geist-mono.woff2'))):
+    if html.count(slot) != 1:
+        raise SystemExit(f'template.html should contain {slot} exactly once')
+    html = html.replace(slot, value)
 
 # A duplicated id silently breaks the page: querySelector('#x') returns whichever
 # element comes first, so writing into it can wipe out an entire section. This
@@ -185,16 +224,17 @@ if missing:
     raise SystemExit(f'script references ids that do not exist: {missing}')
 
 # A missing icon renders as nothing at all, so check every one the page names.
-symbols = set(re.findall(r'<symbol id="i-([a-z-]+)"', html))
-wanted  = set(re.findall(r'''#i-([a-z-]+)["']''', html)) | set(re.findall(r"icon(?::|\()'([a-z-]+)'", html))
-if wanted - symbols:
-    raise SystemExit(f'icons with no symbol in the sprite: {sorted(wanted - symbols)}')
+wanted = set(re.findall(r"""#i-([a-z-]+)["']""", tpl)) | set(re.findall(r"item\('([a-z-]+)'", tpl))
+for expr in re.findall(r'icon:([^,}]+)', tpl):          # icon:'exam', or icon:ok?'one':'other'
+    wanted |= set(re.findall(r"'([a-z-]+)'", expr))
+if wanted - set(icons):
+    raise SystemExit(f'icons with no file in assets/icons: {sorted(wanted - set(icons))}')
 
 OUT.write_text(html, encoding='utf-8', newline='\n')
 
 print(f'wrote {OUT}  ({len(html):,} bytes)')
 print(f'  states: {len(STATES)}   triggers: {len(trigger_list)}   clients: {len(clients)}')
-print(f'  icons: {len(symbols)}')
+print(f'  icons: {len(icons)}   unused: {sorted(set(icons) - wanted) or "none"}')
 print(f'  probe features ({len(probe_feats)}): {", ".join(probe_feats)}')
 print(f'  excluded: {", ".join(excluded)}')
 print(f'  CN0 histogram: {"embedded" if cn0 else "MISSING (run cn0_hist first)"}')
