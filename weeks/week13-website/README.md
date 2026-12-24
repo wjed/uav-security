@@ -17,9 +17,9 @@ Built page: **`index.html` at the repository root**, served by GitHub Pages.
 |---|---|
 | `template.html` | The demo: markup, styles, SVG stage and animation, with a `/*__DATA__*/null` placeholder |
 | `build_site.py` | Reads the result CSVs, injects them as JSON, writes `index.html` at the repo root |
+| `ICONS_LICENSE.txt` | License for the Lucide icons drawn inside the page |
 | `cn0_distribution.json` | CN0 histogram, precomputed from the raw dataset (kept for reuse; the current demo does not draw it) |
 | `dev_screenshot.py` | Dev-only helper: drives a real, persistent headless Chrome over the DevTools protocol and waits in true wall-clock time before capturing a screenshot. See the tooling lesson below for why this exists. |
-| `../images/*.png` | Source photographs of the two airframes. The builder crops, downscales and embeds them; the originals are not served. |
 
 ## Rebuilding
 
@@ -28,10 +28,11 @@ python weeks/week13-website/build_site.py
 ```
 
 Run it after any experiment rerun. The outcome figures come from the exported CSVs, so the demo
-cannot drift from the results. Needs `pandas` and `pillow` (both in the repo's `requirements.txt`).
+cannot drift from the results. Needs `pandas` (in the repo's `requirements.txt`).
 
 The builder refuses to emit a broken page. It fails on a missing data placeholder, on any duplicate
-element `id`, and on any `id` the script reaches for that does not exist. Those guards exist because
+element `id`, on any `id` the script reaches for that does not exist, and on any icon the page names
+that is not in its sprite. The `id` guards exist because
 a duplicated `id="fleet"` on both a `<section>` and the grid inside it silently destroyed a whole
 section during development: `querySelector` returned the section, and writing into it wiped the
 heading, controls and metrics with no console error.
@@ -39,13 +40,34 @@ heading, controls and metrics with no console error.
 ## Controls
 
 - **Next / Back**: step through ten stages at your own pace. Arrow keys work too.
-- **Dots**: jump straight to any stage.
-- **Auto**: advances every five seconds if you would rather let it run.
+- **Progress bar**: click any segment to jump straight to that stage.
+- **Play**: advances every five seconds if you would rather let it run.
 - **Restart**: back to stage one.
 
 The narrative runs: the fleet, local training, updates going up, merging, two drones revealed as
 compromised, what those two actually do, the backdoor landing, the coordinator switching to its own
 exam, the two liars failing it, and finally their influence going to zero.
+
+## Round 10: midnight theme, real icons, and the paper's numbers
+
+- **The paper's numbers.** The page showed the July run from week 11. It now reads the week 14 run,
+  which is the one the paper reports, so the figures match Table I to the last digit. The readout
+  prints four decimals for the same reason.
+- **Icons instead of photos.** The drone photographs came from the web, so they are gone, along with
+  the image code in the builder. Every icon on the page is now from one set, Lucide.
+- **Midnight theme.** Color now carries meaning: blue is normal, red is the attacker, amber is the
+  exam, green is a clean model. The coordinator changes with the story instead of staying purple.
+- **A side panel.** On a wide screen the text, results and controls sit beside the fleet instead of
+  floating over it. Below 1080px the same pieces stack.
+- **Wires you can follow.** Lines to the back row used to pass behind the front row. They now run
+  down the gaps between cards, and updates travel along them.
+- **A link to the paper** (arXiv:2610.10360) in the header, in place of the earlier paper title.
+
+One bug fixed on the way: timers from a step kept running after you left it, because the `alive`
+flag that was meant to stop them was set back to true on the same tick. Clicking quickly could drop
+a FLAGGED label onto the wrong step. Timers now belong to the step that set them.
+
+The sections below are the record of earlier rounds, so some of what they describe is gone.
 
 ## Round 9: real airframes, and a mobile layout that is not just a squeezed desktop
 
@@ -93,23 +115,24 @@ was visible in a casual look at the page.
 
 ## Colours and icons
 
-Official JMU palette only, on the light gold `#F4EFE1` background: `#450084` purple, `#CBB677` gold
-and `#AD9C65` dark gold, the secondary purples `#B599CE` / `#DACCE6`, the grays `#333333` /
-`#595959` / `#D6D6D6`, `#5F791C` green and `#A4232B` red. No emoji: the drones are embedded
-photographs, the ground-station glyph is an inline SVG `<symbol>`, and the controls use inline SVG
-paths, so the page stays one self-contained file with no external requests.
+Midnight blue background (`#0A0F1D`) with cards at `#131C33` and near-white text (`#EDF2FD`). Four
+signal colors: blue `#82AAFF`, red `#FF8585`, amber `#F3C873` and green `#62D9A6`. The CSS variables
+at the top of `template.html` and the `C` and `TONE` tables in the script hold every value.
+
+Icons are from [Lucide](https://lucide.dev), inlined as an SVG sprite, so the page stays one
+self-contained file with no external requests.
 
 ## Layout
 
-Two stage layouts. Above 760px the fleet sits in a 5 by 2 grid under the coordinator, with the
-readouts and the caption floating over the stage. Below that a phone squeezes those drones to an
-unreadable size, so the stage switches to a 2 by 5 portrait arrangement and `main` becomes a flex
-column: readouts, stage, caption, each with its own row and no overlap possible. Both layouts read
-their measurements from the same `LAYOUT` table in the script.
+- **1080px and wider:** the fleet on the left, and a panel with the story, results and controls on
+  the right.
+- **Narrower:** the same pieces stack as results, fleet, story, controls. Each has its own row, so
+  nothing can overlap.
+- **Phones:** the fleet stays five by two but is drawn at close to phone size (`LAYOUT.compact`), so
+  its labels stay readable. A phone on its side keeps the side panel, shrunk to fit.
 
 The layout re-checks itself on every render as well as on resize, because some embedded viewers
-change size without firing a resize event. The readouts have their own, wider breakpoint (1080px)
-than the fleet does (760px); see the collision note above for why those had to be decoupled.
+change size without firing a resize event.
 
 ## Round 2: reported issues, branding, and motion
 
@@ -227,9 +250,9 @@ trusting the images.
 
 ## What is measured and what is not
 
-The three figures in the corner are **measured**, read from
-`week11-paper-tables/results/ablation_table.csv` (mean over seeds 42, 7, 123). The per-drone
-influence bars come from `week10-validation/results/client_flagging_table.csv`.
+The three results are **measured**, read from `week14-conference-paper/results/baseline_comparison.csv`
+(mean over seeds 42, 7, 123), the same run as Table I of the paper. The per-drone influence bars come
+from `client_flagging_table.csv` in the same folder.
 
 The **stage sequence is choreography, not data.** We did not export a per-round trace, so the ten
 stages narrate the mechanism and reveal the measured end-of-training outcome at the two points where

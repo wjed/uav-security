@@ -12,36 +12,16 @@ The site is a single self-contained file: the data is embedded as JSON so it
 works from a file:// URL and from GitHub Pages without any fetch or CORS setup.
 """
 from __future__ import annotations
-import base64, io, json, re
+import json, re
 from pathlib import Path
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
 W10  = ROOT / 'weeks' / 'week10-validation'  / 'results'
 W11  = ROOT / 'weeks' / 'week11-paper-tables' / 'results'
-IMG  = ROOT / 'weeks' / 'images'
+W14  = ROOT / 'weeks' / 'week14-conference-paper' / 'results'   # the run the paper reports
 HERE = Path(__file__).resolve().parent
 OUT  = ROOT / 'index.html'
-
-# The drone photos are embedded as data URIs rather than linked, so the built
-# page stays a single self-contained file that works from file:// as well as
-# from Pages. They are cropped to their opaque bounds and downscaled first: the
-# originals are far larger than the ~150px they ever render at, and shipping
-# them untouched would cost roughly five times the bytes for no visible gain.
-DRONE_PX = 320
-
-
-def embed_drone(name: str) -> str:
-    from PIL import Image
-    im = Image.open(IMG / f'{name}.png').convert('RGBA')
-    im = im.crop(im.getbbox())          # strip transparent padding
-    h = round(im.height * DRONE_PX / im.width)
-    im = im.resize((DRONE_PX, h), Image.LANCZOS)
-    buf = io.BytesIO()
-    im.save(buf, format='WEBP', quality=88, method=6)
-    b64 = base64.b64encode(buf.getvalue()).decode('ascii')
-    return f'data:image/webp;base64,{b64}'
-
 
 def num(s):
     """'0.7109 +/- 0.0021' or '+0.2457' or '0.3%' -> float"""
@@ -58,30 +38,27 @@ def load(path):
     return pd.read_csv(path, keep_default_na=False)
 
 
-# ---------------------------------------------------------------- ablation
-abl = load(W11 / 'ablation_table.csv')
-def row(needle):
-    m = abl[abl['Method'].str.contains(needle, regex=False)]
-    if m.empty:
-        raise KeyError(needle)
-    r = m.iloc[0]
+# ---------------------------------------------------------------- outcomes
+# Table I of the paper (arXiv:2610.10360). Matched on the full method name:
+# 'FedAvg' is also a substring of 'Honest FedAvg (no attack)'.
+tbl = load(W14 / 'baseline_comparison.csv').set_index('Method')
+def row(method):
+    r = tbl.loc[method]
     return {
-        'method': r['Method'],
+        'method': method,
         'clean':  num(r['Clean Accuracy']),  'clean_sd':  sd(r['Clean Accuracy']),
         'recall': num(r['Spoofing Recall']), 'recall_sd': sd(r['Spoofing Recall']),
         'bsr':    num(r['BSR']),             'bsr_sd':    sd(r['BSR']),
         'lift':   num(r['Backdoor Lift']),   'lift_sd':   sd(r['Backdoor Lift']),
     }
 
-# the site's fleet panel is a state machine over these seven measured rows
 STATES = {
-    'honest':          row('Honest FedAvg'),
-    'attack':          row('Attack (FedAvg)'),
-    'attack_inflate':  row('inflation (Acc'),
-    'median':          row('Median only'),
-    'trust':           row('Trust only'),
-    'full':            row('Full defense (trust'),
-    'full_inflate':    row('Full defense vs attack + inflation'),
+    'honest':          row('Honest FedAvg (no attack)'),
+    'attack':          row('FedAvg'),
+    'attack_inflate':  row('Accuracy-weighted FedAvg'),
+    'median':          row('Coordinate-wise median'),
+    'trust':           row('Behavioral trust (ours)'),
+    'full':            row('Trust + median (ours, D2)'),
 }
 
 # ---------------------------------------------------------------- triggers
@@ -134,14 +111,14 @@ adaptive = [{'lam': num(r['Evasion strength (lambda)']),
              'trust': num(r['Mean attacker trust'])} for _, r in ad.iterrows()]
 
 # ---------------------------------------------------------------- clients
-cf = load(W10 / 'client_flagging_table.csv')
+cf = load(W14 / 'client_flagging_table.csv')
 clients = [{'id': r['Client'],
             'attacker': r['Role'].strip().upper() == 'ATTACKER',
             'trust': num(r['Mean trust']),
             'trust_sd': sd(r['Mean trust']),
             'flag_rate': num(r['Flag rate'])} for _, r in cf.iterrows()]
 
-fp = load(W10 / 'false_positive_summary.csv')
+fp = load(W14 / 'false_positive_summary.csv')
 def fprow(needle):
     r = fp[fp['Metric'].str.contains(needle, regex=False)].iloc[0]
     return {'count': r['Count'].strip(), 'rate': r['Rate'].strip()}
@@ -190,14 +167,6 @@ if '/*__DATA__*/null' not in tpl:
     raise SystemExit('template.html is missing the /*__DATA__*/null placeholder')
 html = tpl.replace('/*__DATA__*/null', json.dumps(DATA, separators=(',', ':')))
 
-drones = {}
-for slot, fname in (('__IMG_OK__', 'white-drone'), ('__IMG_BAD__', 'black-drone')):
-    if f'/*{slot}*/null' not in html:
-        raise SystemExit(f'template.html is missing the /*{slot}*/null placeholder')
-    uri = embed_drone(fname)
-    drones[fname] = len(uri)
-    html = html.replace(f'/*{slot}*/null', json.dumps(uri))
-
 # A duplicated id silently breaks the page: querySelector('#x') returns whichever
 # element comes first, so writing into it can wipe out an entire section. This
 # already happened once (section#fleet vs div#fleet), so guard against it.
@@ -215,11 +184,17 @@ missing = sorted(referenced - set(ids))
 if missing:
     raise SystemExit(f'script references ids that do not exist: {missing}')
 
-OUT.write_text(html, encoding='utf-8')
+# A missing icon renders as nothing at all, so check every one the page names.
+symbols = set(re.findall(r'<symbol id="i-([a-z-]+)"', html))
+wanted  = set(re.findall(r'''#i-([a-z-]+)["']''', html)) | set(re.findall(r"icon(?::|\()'([a-z-]+)'", html))
+if wanted - symbols:
+    raise SystemExit(f'icons with no symbol in the sprite: {sorted(wanted - symbols)}')
+
+OUT.write_text(html, encoding='utf-8', newline='\n')
 
 print(f'wrote {OUT}  ({len(html):,} bytes)')
 print(f'  states: {len(STATES)}   triggers: {len(trigger_list)}   clients: {len(clients)}')
-print(f'  drones embedded: ' + ', '.join(f'{k} {v/1024:.0f}KB' for k, v in drones.items()))
+print(f'  icons: {len(symbols)}')
 print(f'  probe features ({len(probe_feats)}): {", ".join(probe_feats)}')
 print(f'  excluded: {", ".join(excluded)}')
 print(f'  CN0 histogram: {"embedded" if cn0 else "MISSING (run cn0_hist first)"}')
